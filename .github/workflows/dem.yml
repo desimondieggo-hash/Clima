@@ -1,0 +1,30 @@
+name: DEM predio
+on:
+  push:
+    branches: [dem-loma-alta]
+permissions:
+  contents: write
+jobs:
+  dem:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install rasterio numpy
+      - name: Bajar y recortar
+        run: |
+          mkdir -p dem
+          curl -fsSL -o /tmp/cop.tif https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_S29_00_W057_00_DEM/Copernicus_DSM_COG_10_S29_00_W057_00_DEM.tif
+          python - <<'PY'
+          import rasterio
+          from rasterio.windows import from_bounds
+          with rasterio.open('/tmp/cop.tif') as s:
+              w = from_bounds(-56.33, -28.13, -56.15, -27.97, s.transform)
+              a = s.read(1, window=w); t = s.window_transform(w)
+              p = s.profile; p.update(height=a.shape[0], width=a.shape[1], transform=t, compress='deflate', tiled=False)
+              p.pop('blockxsize', None); p.pop('blockysize', None)
+              with rasterio.open('dem/copernicus30.tif', 'w', **p) as d: d.write(a, 1)
+              print(a.shape, a.min(), a.max())
+          PY
+      - run: |
+          git config user.name "Claude"; git config user.email "noreply@anthropic.com"
+          git add dem && git commit -m "DEM recortado" && git push
