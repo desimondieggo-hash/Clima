@@ -456,9 +456,42 @@ function infoFor(it) {
 function popupFor(it) {
   return `<b>${h(it.name)}</b><br><small>${infoFor(it)}<br>${fmtDate(it.created)}</small>` +
     (it.nota ? `<p class="c-pnote">${h(it.nota)}</p>` : "") +
-    (it.kind === "wp" ? `<br><small>${coordTxt(it.lat, it.lon)}</small>` : "") +
+    ubicHtml(it) +
     (it.foto ? `<div class="c-pphoto">${it._img ? `<img src="${it._img}" alt="Foto">` : "Cargando foto…"}</div>` : "");
 }
+// Centro del área (centroide del polígono), del recorrido/medida (punto medio) o el punto mismo.
+function centroOf(it) {
+  if (it.kind === "wp") return [it.lat, it.lon];
+  const pts = it.pts || [];
+  if (!pts.length) return null;
+  if (it.kind === "medida" && it.mode === "area" && pts.length > 2) {
+    const la0 = pts[0][0], lo0 = pts[0][1];
+    let A = 0, cx = 0, cy = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const x1 = pts[i][1] - lo0, y1 = pts[i][0] - la0;
+      const j = (i + 1) % pts.length, x2 = pts[j][1] - lo0, y2 = pts[j][0] - la0;
+      const f = x1 * y2 - x2 * y1;
+      A += f; cx += (x1 + x2) * f; cy += (y1 + y2) * f;
+    }
+    if (Math.abs(A) > 1e-14) return [la0 + cy / (3 * A), lo0 + cx / (3 * A)];
+  }
+  const mid = pts[Math.floor(pts.length / 2)];
+  return [mid[0], mid[1]];
+}
+function ubicHtml(it) {
+  const c = centroOf(it);
+  if (!c) return "";
+  const t = coordTxt(c[0], c[1]);
+  const lbl = it.kind === "wp" ? "Ubicación" : it.kind === "track" ? "Mitad del recorrido" : it.mode === "area" ? "Centro del área" : "Mitad de la medida";
+  return `<div class="c-ubic"><small>${lbl}:<br><b>${t}</b></small>` +
+    `<div class="c-ubic-b"><a href="https://www.google.com/maps/dir/?api=1&destination=${c[0].toFixed(6)},${c[1].toFixed(6)}" target="_blank" rel="noopener">🧭 Cómo llegar</a>` +
+    `<button type="button" onclick="campoCopiar('${t}')">📋 Copiar</button></div></div>`;
+}
+window.campoCopiar = (t) => {
+  const ok = () => toast("Coordenadas copiadas");
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(ok, () => prompt("Copiá las coordenadas:", t));
+  else prompt("Copiá las coordenadas:", t);
+};
 async function fillPopupPhoto(it, popup) {
   if (!it.foto || it._img) return;
   const b = await dbPhoto(it.id).catch(() => null);
@@ -486,6 +519,7 @@ function renderDatos() {
     acts.className = "d-acts";
     const mk = (txt, fn, title) => { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.title = title; b.onclick = fn; acts.appendChild(b); };
     mk("👁", () => { $("datosDialog").close(); verItem(it); }, "Ver en el mapa");
+    mk("🧭", () => { const c = centroOf(it); if (c) window.open(`https://www.google.com/maps/dir/?api=1&destination=${c[0].toFixed(6)},${c[1].toFixed(6)}`, "_blank"); }, "Cómo llegar");
     mk("📤", () => shareItems([it], it.name), "Compartir");
     mk("🗑", async () => { if (!confirm(`¿Borrar «${it.name}»? No se puede deshacer.`)) return; await dbDel(it.id); await loadItems(); renderDatos(); }, "Borrar");
     li.appendChild(acts);
