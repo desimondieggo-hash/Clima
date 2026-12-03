@@ -5,34 +5,27 @@ on:
 permissions:
   contents: write
 jobs:
-  img:
+  dem:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: pip install pillow requests
-      - name: Imagen Sentinel-2
+      - run: pip install rasterio numpy
+      - name: FABDEM dos hojas, mosaico y recorte
         run: |
-          curl -fsSL -o dem/leaflet.css https://unpkg.com/leaflet@1.9.4/dist/leaflet.css
-          [ -f dem/s2_2023.jpg ] && exit 0
+          curl -fsSL -o /tmp/fab.zip "https://data.bris.ac.uk/datasets/s5hqmjcdj8yo2ibzi9b4ew3sn/S30W060-S20W050_FABDEM_V1-2.zip"
+          unzip -o -j /tmp/fab.zip "*S29W057*" "*S28W057*" -d /tmp/
+          ls -la /tmp/*FABDEM*.tif
           python - <<'PY'
-          import math, requests, io
-          from PIL import Image
-          W,S,E,N=-56.33,-28.13,-56.15,-27.97; z=15
-          def xy(lon,lat):
-              n=2**z; x=(lon+180)/360*n; r=math.radians(lat)
-              y=(1-math.log(math.tan(r)+1/math.cos(r))/math.pi)/2*n; return x,y
-          x0,y0=xy(W,N); x1,y1=xy(E,S)
-          tx0,ty0,tx1,ty1=int(x0),int(y0),int(x1),int(y1)
-          im=Image.new('RGB',((tx1-tx0+1)*256,(ty1-ty0+1)*256))
-          sess=requests.Session()
-          for tx in range(tx0,tx1+1):
-              for ty in range(ty0,ty1+1):
-                  u=f"https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2023_3857/default/g/{z}/{ty}/{tx}.jpg"
-                  r=sess.get(u,timeout=30); r.raise_for_status()
-                  im.paste(Image.open(io.BytesIO(r.content)),((tx-tx0)*256,(ty-ty0)*256))
-          c=im.crop((round((x0-tx0)*256),round((y0-ty0)*256),round((x1-tx0)*256),round((y1-ty0)*256)))
-          c.save('dem/s2_2023.jpg',quality=82); print(c.size)
+          import rasterio, glob
+          from rasterio.merge import merge
+          src=[rasterio.open(f) for f in sorted(glob.glob('/tmp/*FABDEM*.tif'))]
+          for s in src: print(s.name, s.bounds)
+          a,t=merge(src,bounds=(-56.37,-28.15,-56.11,-27.93))
+          p=src[0].profile; p.update(height=a.shape[1],width=a.shape[2],transform=t,compress='deflate',tiled=False)
+          p.pop('blockxsize',None); p.pop('blockysize',None)
+          with rasterio.open('dem/fabdem_mos.tif','w',**p) as d: d.write(a)
+          print(a.shape, t)
           PY
       - run: |
           git config user.name "Claude"; git config user.email "noreply@anthropic.com"
-          git add dem && git commit -m "Imagen" && git push
+          git add dem && git commit -m "FABDEM mosaico" && git push
