@@ -12,6 +12,8 @@ jobs:
       - run: pip install pillow requests
       - name: Imagen Sentinel-2
         run: |
+          curl -fsSL -o dem/leaflet.css https://unpkg.com/leaflet@1.9.4/dist/leaflet.css
+          [ -f dem/s2_2023.jpg ] && exit 0
           python - <<'PY'
           import math, requests, io
           from PIL import Image
