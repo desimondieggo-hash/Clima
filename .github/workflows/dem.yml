@@ -13,6 +13,7 @@ jobs:
       - name: Bajar y recortar
         run: |
           mkdir -p dem
+          [ -f dem/copernicus30.tif ] && exit 0
           curl -fsSL -o /tmp/cop.tif https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_S29_00_W057_00_DEM/Copernicus_DSM_COG_10_S29_00_W057_00_DEM.tif
           python - <<'PY'
           import rasterio
@@ -23,6 +24,24 @@ jobs:
               p = s.profile; p.update(height=a.shape[0], width=a.shape[1], transform=t, compress='deflate', tiled=False)
               p.pop('blockxsize', None); p.pop('blockysize', None)
               with rasterio.open('dem/copernicus30.tif', 'w', **p) as d: d.write(a, 1)
+              print(a.shape, a.min(), a.max())
+          PY
+      - name: FABDEM (terreno sin arboles)
+        run: |
+          curl -fsSL -o /tmp/fab.zip "https://data.bris.ac.uk/datasets/s5hqmjcdj8yo2ibzi9b4ew3sn/S30W060-S20W050_FABDEM_V1-2.zip"
+          unzip -l /tmp/fab.zip | grep -i S29W057
+          unzip -o -j /tmp/fab.zip "*S29W057*" -d /tmp/
+          ls -la /tmp/*S29W057*
+          python - <<'PY'
+          import rasterio, glob
+          from rasterio.windows import from_bounds
+          f=glob.glob('/tmp/*S29W057*.tif')[0]
+          with rasterio.open(f) as s:
+              w = from_bounds(-56.33, -28.13, -56.15, -27.97, s.transform)
+              a = s.read(1, window=w); t = s.window_transform(w)
+              p = s.profile; p.update(height=a.shape[0], width=a.shape[1], transform=t, compress='deflate', tiled=False)
+              p.pop('blockxsize', None); p.pop('blockysize', None)
+              with rasterio.open('dem/fabdem30.tif', 'w', **p) as d: d.write(a, 1)
               print(a.shape, a.min(), a.max())
           PY
       - run: |
